@@ -1180,6 +1180,8 @@ const SFX = (() => {
   api.gaz = (pos, k) => { if (!ctx) return; const t = now(), o = out(pos, 1.6 * k, .2); N(t, 1.15, { type: 'bandpass', f: 900 + 900 * k, f2: 1100 + 900 * k, Q: .5, g: .55, a: .18 }, o); N(t, 1.15, { type: 'lowpass', f: 260, g: .6, a: .18 }, o); };
   api.questDone = () => { if (!ctx) return; const t = now(), o = out(null, 1, .6); [392, 523, 659, 784].forEach((f, i) => O(t + i * .11, .5, { type: 'triangle', f, g: .2 }, o)); O(t + .44, 1.2, { type: 'sine', f: 1046, g: .12 }, o); };
   api.robotStep = (pos, w) => { if (!ctx) return; const t = now(), o = out(pos, .55 * w, .1); N(t, .07, { type: 'lowpass', f: 380, g: .7 }, o); O(t, .08, { f: 75 * (2 - w * .5), f2: 40, g: .5 }, o); N(t + .01, .025, { type: 'bandpass', f: 2600, Q: 5, g: .18 }, o); if (Math.random() < .5) O(t + .03, .09, { type: 'square', f: rand(700, 1000), f2: 500, g: .025 }, o); };
+  /** Battements d'ailes au décollage. */
+  api.ailes = pos => { if (!ctx) return; const t = now(), o = out(pos, .55, .12); let d = 0; for (let i = 0; i < 9; i++) { N(t + d, .05, { type: 'bandpass', f: rand(420, 620), f2: 260, Q: .8, g: .42 * Math.exp(-i * .22), a: .018 }, o); N(t + d + .012, .03, { type: 'highpass', f: 2600, g: .05 * Math.exp(-i * .25), a: .01 }, o); d += .085 + i * .006; } };
   api.alert = pos => { if (!ctx) return; const t = now(), o = out(pos, .5, .3); O(t, .07, { type: 'square', f: 1180, g: .12 }, o); O(t + .09, .1, { type: 'square', f: 790, g: .12 }, o); };
   api.warp = pos => { if (!ctx) return; const t = now(), o = out(pos, .8, .6); O(t, .55, { f: 180, f2: 1700, g: .22 }, o); N(t, .45, { type: 'bandpass', f: 3200, f2: 500, Q: 3, g: .35 }, o); O(t + .45, .3, { f: 90, f2: 40, g: .4 }, o); };
   api.whiz = pan => {
@@ -2263,10 +2265,11 @@ class Enemy {
     this.P(rbx(.12 * s, .09, .07, .02), A, 0, .0, .08 * s, knee, 'limb');
     this.P(rbx(.13 * s, .4, .15 * s, .03), Ac, 0, -.2, 0, knee, 'limb');
     this.P(rbx(.14 * s, .26, .05, .02), A, 0, -.17, .08 * s, knee, 'limb');
-    this.P(esp(.05 * s), J, 0, -.42, 0, knee, 'limb');
-    this.P(rbx(.15 * s, .07, .26 * s, .025), D, 0, -.46, .04, knee, 'limb');
-    this.P(rbx(.14 * s, .05, .08, .02), A, 0, -.47, .18 * s, knee, 'limb');
-    this.legs.push({ thigh, knee, bt: 0, bk: .05 });
+    const ank = this.G(knee, 0, -.42, 0);
+    this.P(esp(.05 * s), J, 0, 0, 0, ank, 'limb');
+    this.P(rbx(.15 * s, .07, .26 * s, .025), D, 0, -.04, .04, ank, 'limb');
+    this.P(rbx(.14 * s, .05, .08, .02), A, 0, -.05, .18 * s, ank, 'limb');
+    this.legs.push({ thigh, knee, ank, L1: .45, L2: .42, h: .075, av: .04 + .165 * s, ar: .13 * s - .045 });
   }
   armH(torso, sx, x, y, rx, ry, el, s = 1) {
     const A = this.armorMat, Ac = this.accMat, J = eJoint, D = eDark;
@@ -2304,7 +2307,7 @@ class Enemy {
     this.P(rbx(.06, .05, .26, .02), Ac, 0, .31, -.01, hd, 'head');
     for (const s of [-1, 1]) { this.P(ecy(.032, .032, .04, 12), J, s * .135, .19, 0, hd, 'head', 0, 0, HPI); this.P(ecy(.015, .015, .042, 8), Gl, s * .137, .19, 0, hd, 'head', 0, 0, HPI); }
     this.armH(t, 1, .36, .56, -1.15, -.12, -.5); this.armH(t, -1, .36, .56, -1.4, .55, -.15);
-    const gun = this.G(t, .1, .3, .32);
+    const gun = this.gun = this.G(t, .1, .3, .32);
     this.P(rbx(.065, .1, .45, .015), D, 0, 0, .1, gun); this.P(ecy(.014, .014, .26, 8), J, 0, .02, .45, gun, 'body', HPI);
     this.P(rbx(.04, .15, .07, .01), Ac, 0, -.1, .14, gun, 'body', .2); this.P(rbx(.05, .035, .12, .01), Gl, 0, .068, .06, gun);
     this.muzzle = this.G(gun, 0, .02, .6);
@@ -2325,9 +2328,11 @@ class Enemy {
       const ank = this.G(knee, 0, -.38, 0);
       this.P(esp(.045), J, 0, 0, 0, ank, 'limb');
       this.P(rbx(.07, .2, .07, .02), D, 0, -.1, 0, ank, 'limb');
-      this.P(rbx(.15, .045, .22, .02), D, 0, -.215, .06, ank, 'limb');
-      for (const c of [-1, 0, 1]) this.P(rbx(.03, .03, .07, .01), eChrome, c * .05, -.22, .2, ank, 'limb');
-      this.legs.push({ thigh, knee, ank, bt: -.55, bk: 1.15, ba: -.6 });
+      const pied = this.G(ank, 0, -.2, 0);
+      this.P(esp(.035), J, 0, 0, 0, pied, 'limb');
+      this.P(rbx(.15, .045, .22, .02), D, 0, -.015, .06, pied, 'limb');
+      for (const c of [-1, 0, 1]) this.P(rbx(.03, .03, .07, .01), eChrome, c * .05, -.02, .2, pied, 'limb');
+      this.legs.push({ thigh, knee, ank, pied, L1: .38, L2: .38, h: .2375 });
     }
     const t = this.torso = this.G(hips, 0, .06, 0); this.torsoBase = .35;
     this.P(rbx(.2, .22, .18, .04), D, 0, .1, 0, t);
@@ -2401,7 +2406,7 @@ class Enemy {
       this.P(rbx(.36, .006, .03, .002), D, 0, .002, 0, rot);
       this.P(esp(.018), Gl, x * 1.05, -.0, z * 1.05, body);
     }
-    const gun = this.G(body, 0, -.17, .05);
+    const gun = this.gun = this.G(body, 0, -.17, .05);
     for (const s of [-1, 1]) this.P(ecy(.014, .014, .28, 8), J, s * .03, 0, .12, gun, 'body', HPI);
     this.P(rbx(.1, .06, .12, .02), D, 0, 0, 0, gun);
     this.P(ecy(.006, .006, .25, 4), J, -.08, .25, -.08, body);
@@ -2426,7 +2431,7 @@ class Enemy {
     this.P(rbx(.16, .09, .05, .02), D, 0, .17, .12, hd, 'head');
     for (const [x, y, r] of [[-.04, .19, .022], [.04, .19, .022], [0, .145, .016]]) this.P(esp(r), Gl, x, y, .145, hd, 'head');
     this.armH(t, 1, .3, .52, -1.2, -.1, -.45, .9); this.armH(t, -1, .3, .52, -1.45, .5, -.05, .9);
-    const gun = this.G(t, .08, .32, .3);
+    const gun = this.gun = this.G(t, .08, .32, .3);
     this.P(rbx(.05, .09, .5, .012), D, 0, 0, .05, gun);
     this.P(ecy(.012, .01, .55, 8), J, 0, .015, .55, gun, 'body', HPI);
     this.P(rbx(.03, .025, .07, .006), D, 0, .015, .84, gun);
@@ -2544,7 +2549,7 @@ class Enemy {
   shoot(dist) {
     const c = this.cfg; this.root.updateMatrixWorld(true); this.muzzle.getWorldPosition(mA);
     if (c.snd === 'laser') SFX.laser(mA); else SFX.gun(c.snd, mA);
-    this.flash.visible = true; this.flashT = .05; this.flash.material.rotation = Math.random() * TAU;
+    this.flash.visible = true; this.flashT = .05; this.flash.material.rotation = Math.random() * TAU; reculRobot(this);
     const sp = P.hSpeed, sniper = !!c.charge;
     const moveF = sniper ? (sp > 4 ? .35 : sp > 1.5 ? .6 : 1) : (sp > 4 ? .6 : sp > 1.5 ? .8 : 1);
     const chance = c.acc * (sniper ? 1 : clamp(1.25 - dist / c.range * .7, .35, 1.1)) * moveF * (P.crouch ? .8 : 1) * (1 + (wave.n - 1) * .03);
@@ -2565,7 +2570,7 @@ class Enemy {
   }
   damage(amt, part, dir) {
     if (!this.alive) return false;
-    this.hp -= amt; this.hitFlash = .1; this.flinch = Math.min(1, this.flinch + .5);
+    this.hp -= amt; this.hitFlash = .1; encaisse(this, amt, part, dir);
     if (!this.spotted) { this.spotted = true; this.react = .3; }
     this.react = Math.min(this.react, .3);
     if (this.charge > 0 && Math.random() < .5) this.setCharge(0.01);
@@ -2587,7 +2592,7 @@ class Enemy {
     this.root.updateMatrixWorld(true);
     tA.copy(this.pos); tA.y += (this.cfg.kind === 'drone' ? 0 : 1.3 * this.cfg.scale);
     sparks(tA, 26, tB.set(0, 1, 0), 7, [1, .8, .5]); oil(tA, tB, 14); dust(tA, tB, 6, [.2, .2, .22]);
-    SFX.enemyDie(tA);
+    SFX.enemyDie(tA); if (this.cfg.kind !== 'drone') tomber(this, dir, part);
     // démembrement : la tête saute sur un tir à la tête, un bras peut partir
     if (this.cfg.kind !== 'drone') {
       if (part === 'head' || Math.random() < .35) { this.head.getWorldPosition(tC); sparks(tC, 18, tB.set(0, 1, 0), 6); this.detach(this.head, dir, 5); }
@@ -2596,12 +2601,7 @@ class Enemy {
   }
   updateDead(dt) {
     this.deadT += dt;
-    for (const d of this.debris) {
-      d.v.y -= GRAV * dt; d.o.position.addScaledVector(d.v, dt);
-      d.o.rotation.x += d.w.x * dt; d.o.rotation.y += d.w.y * dt; d.o.rotation.z += d.w.z * dt;
-      const g = groundAt(d.o.position.x, d.o.position.z, .1, d.o.position.y);
-      if (d.o.position.y < g + .08) { d.o.position.y = g + .08; d.v.y = Math.abs(d.v.y) > 1 ? -d.v.y * .3 : 0; d.v.x *= .6; d.v.z *= .6; d.w.multiplyScalar(.6); }
-    }
+    for (const d of this.debris) majDebris(this, d, dt);
     if (this.cfg.kind === 'drone') {
       const p = this.pos; this.vy -= GRAV * dt; p.y += this.vy * dt;
       this.root.rotation.z += dt * 6; this.root.rotation.x += dt * 2;
@@ -2618,23 +2618,19 @@ class Enemy {
       if (this.deadT > 8) this.remove = true;
       return;
     }
-    const t = Math.min(1, this.deadT / .75), e = t * t;
-    this.root.rotation.x = this.torsoBase * 0 + this.fallSign * e * 1.45; this.root.rotation.z = this.fallSide * e;
-    this.root.position.y = this.pos.y + e * .16 * this.cfg.scale;
-    for (const l of this.legs) { l.thigh.rotation.x = lerp(l.thigh.rotation.x, -this.fallSign * .4, e); l.knee.rotation.x = lerp(l.knee.rotation.x, .7, e); }
-    for (const a of this.arms) if (a.sh.parent !== scene) a.sh.rotation.x = lerp(a.rx, -.3, e);
+    majChute(this, dt);
     if (this.deadT < 3 && Math.random() < dt * 5) { this.torso.getWorldPosition(tA); sparks(tA, 3, tB.set(0, 1, 0), 3); }
-    if (this.deadT > 6) { const s = (this.deadT - 6) * .5 * dt * 2; this.root.position.y -= (this.deadT - 6) * .5; for (const d of this.debris) d.o.position.y -= s; }
+    if (this.deadT > 6) { const s = (this.deadT - 6) * .5 * dt * 2; this.root.position.y = this.pos.y - (this.deadT - 6) * .5; for (const d of this.debris) d.o.position.y -= s; }
     if (this.deadT > 8) this.remove = true;
   }
   animate(dt, dist) {
-    const sp = Math.hypot(this.vel.x, this.vel.z), c = this.cfg;
-    this.flinch = Math.max(0, this.flinch - dt * 3);
+    const c = this.cfg;
     if (this.hitFlash > 0) { this.hitFlash -= dt; this.armorMat.emissiveIntensity = Math.max(0, this.hitFlash) * 14; }
     else if (this.armorMat.emissiveIntensity) this.armorMat.emissiveIntensity = 0;
     if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) this.flash.visible = false; }
     this.glowMat.emissiveIntensity = 2.6 + Math.sin(T * 6 + this.side * 3) * .4 + (this.los ? 1 : 0);
-    if (this.spin) this.spin.rotation.y += dt * (this.burst > 0 ? 30 : 2);
+    if (this.spin) { this.spinV = damp(this.spinV || 2, this.burst > 0 ? 34 : 2, this.burst > 0 ? 9 : 2.2, dt); this.spin.rotation.y += dt * this.spinV; }
+    if (c.kind === 'drone') poserDrone(this, dt, dist); else poserRobot(this, dt, dist);
     if (this.beam && this.beam.visible) {
       this.root.updateMatrixWorld(true); this.muzzle.getWorldPosition(mA);
       tB.subVectors(mA, camera.position).normalize().multiplyScalar(2.2).add(camera.position); tB.y -= .25;
@@ -2643,26 +2639,6 @@ class Enemy {
       const k = this.charge / c.charge, r = .0045 + k * .002;
       this.beam.scale.set(r, r, d); this.beam.material.opacity = .25 + k * .6 + Math.sin(T * 40) * .08;
     }
-    if (c.kind === 'drone') {
-      for (const r of this.rotors) r.rotation.y += dt * 40;
-      this.root.rotation.x = clamp(this.vel.z * Math.cos(this.yaw) + this.vel.x * Math.sin(this.yaw), -6, 6) * .04;
-      this.torso.rotation.z = Math.sin(T * 2 + this.side) * .08;
-      return;
-    }
-    this.phase += dt * sp * 2.5 / c.scale;
-    const amp = Math.min(1, sp / 3) * .6, s = Math.sin(this.phase), co = Math.cos(this.phase);
-    this.legs.forEach((l, i) => {
-      const sg = i ? -1 : 1;
-      l.thigh.rotation.x = l.bt + s * amp * sg;
-      l.knee.rotation.x = l.bk + Math.max(0, -co * sg) * amp * 1.4;
-      if (l.ank) l.ank.rotation.x = l.ba - Math.max(0, -co * sg) * amp * .6;
-    });
-    this.hips.position.y = (this.type === 'rusher' ? .92 : 1.0) - Math.abs(co) * .04 * amp;
-    const dy = camera.position.y - (this.pos.y + 1.45 * c.scale);
-    const pitch = this.los ? clamp(Math.atan2(dy, dist), -.6, .6) : 0;
-    this.torso.rotation.x = damp(this.torso.rotation.x, this.torsoBase - pitch - this.flinch * .5, 10, dt);
-    this.torso.rotation.y = Math.sin(this.phase) * .08 * amp;
-    this.head.rotation.y = Math.sin(T * .7 + this.side) * (this.los ? .05 : .3);
   }
   dispose() {
     scene.remove(this.root); for (const d of this.debris) scene.remove(d.o);
@@ -4306,7 +4282,7 @@ Enemy.prototype.engage = function () {
   }
 };
 function makeNoise(pos, radius, shot) {
-  if (radius <= 0) return;
+  if (radius <= 0) return; effraie(pos, radius);
   for (const e of enemies) {
     if (!e.alive) continue; ensureStealth(e); if (e.alert === 2) continue;
     const d = Math.hypot(e.pos.x - pos.x, e.pos.z - pos.z);
@@ -4463,7 +4439,7 @@ function souffle(p, k = 1, arme = 'BARIL') {
     if (d < r) { tD.subVectors(e.pos, p).setY(0).normalize(); const killed = e.damage(220 * k * (1 - d / r), 'body', tD); e.kb.addScaledVector(tD, 8); if (killed) registerKill(e, false, arme); }
   }
   for (const o of barrels) if (o.alive && o.mesh.position.distanceTo(p) < 5 * k) damageBarrel(o, 100, rand(.12, .3));
-  for (const c of crates) blastCrate(c, p, 5.2 * k, 130); souffleVitres(p, k);
+  for (const c of crates) blastCrate(c, p, 5.2 * k, 130); souffleVitres(p, k); souffleVie(p, k);
   if (RELAY.alive && RELAY.pos.distanceTo(tC.set(p.x, 0, p.z)) < 8 * k) damageRelay(320 * k, p);
   for (const s of SPHERES) if (!s.mort && Math.hypot(s.x - p.x, s.z - p.z) < 7 * k) s.touche(110 * k, null, null);
   makeNoise(p, 75 * Math.min(2, k), true);
@@ -5893,6 +5869,431 @@ function updateDepart(dt) {
   }
   $('noir').style.opacity = state === 'over' ? 0 : t < A ? smooth(A - .45, A - .08, t) : 1 - smooth(A + .1, A + .9, t);
 }
+/* =========================================================
+   ANIMATION DES ROBOTS — appuis fixés au sol, visée à deux mains, recul, coups reçus, chute articulée
+   Repère local d'un robot : x = côté, y = haut, z = avant ; longueurs avant mise à l'échelle.
+   ========================================================= */
+const Quat = THREE.Quaternion, _m4 = new THREE.Matrix4(), _eu = new THREE.Euler(0, 0, 0, 'YXZ');
+const qH = new Quat(), qT = new Quat(), qA = new Quat(), qB = new Quat(), qC = new Quat(), qD = new Quat(), qE = new Quat();
+const vA = new V3(), vB = new V3(), vC = new V3(), vD = new V3(), vE = new V3(), vF = new V3(), vX = new V3(), vY = new V3(), vZ = new V3();
+const euler = (q, x, y, z = 0) => q.setFromEuler(_eu.set(x, y, z, 'YXZ'));
+const frac = x => x - Math.floor(x);
+/** Deux segments (L1, L2) de h vers c, pli du côté de `pole`. Écrit l'orientation du premier dans q (axe -y le long du segment) et renvoie l'angle du second autour de x. genou : +1, coude : -1. */
+function plier(h, c, L1, L2, pole, sens, q) {
+  vX.subVectors(c, h); let d = vX.length() || 1e-4; vX.divideScalar(d); d = clamp(d, Math.abs(L1 - L2) + .02, (L1 + L2) * .9995);
+  const a = Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1)), g = Math.acos(clamp((L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2), -1, 1));
+  vY.copy(vX).negate(); vZ.copy(pole).multiplyScalar(sens); const ax = vF.crossVectors(vY, vZ); if (ax.lengthSq() < 1e-6) ax.set(1, 0, 0); ax.normalize();
+  vY.applyAxisAngle(ax, -a * sens); vZ.crossVectors(ax, vY); q.setFromRotationMatrix(_m4.makeBasis(ax, vY, vZ)); return (Math.PI - g) * sens;
+}
+/** Ressorts d'une pose : [position, vitesse], raideur w (rad/s), amorti z. */
+function ressort(s, w, z, dt) { const n = Math.max(1, Math.ceil(dt * 90)), h = dt / n; for (let i = 0; i < n; i++) { s[1] += (-s[0] * w * w - s[1] * 2 * z * w) * h; s[0] += s[1] * h; } return s[0]; }
+function nouvelAnim(e) {
+  const A = e.an = { ph: Math.random(), lp: e.pos.clone(), v: new V3(), a: new V3(), va: new V3(), yw: e.yaw, wy: e.pos.y, bouge: false, pelv: 0, penche: 0, roule: 0, vise: 0, pit: 0, tot: 0, tTot: rand(0, 2), tet: [0, 0], but: [0, 0], graine: Math.random() * 50,
+    tx: [0, 0], ty: [0, 0], tz: [0, 0], hx: [0, 0], hz: [0, 0], bas: [0, 0], rk: [0, 0], secoue: 0, j: null };
+  if (e.legs.length) { A.j = e.legs.map(l => ({ p: new V3(), y: e.yaw, u: -1, T: .3, de: new V3(), dy: e.yaw, vers: new V3(), n: -1, pit: 0, pit0: 0, cote: Math.sign(l.thigh.position.x) })); poserPieds(e, A); }
+  return A;
+}
+function poserPieds(e, A) { A.lp.copy(e.pos); A.v.set(0, 0, 0); A.va.set(0, 0, 0); A.wy = e.pos.y; A.yw = e.yaw; e.legs.forEach((l, i) => { const L = A.j[i]; appui(e, A, l, L, i, vA); L.p.copy(vA); L.y = e.yaw; L.u = -1; L.pit = 0; }); }
+/** Place au repos du pied i : sous la hanche, un pied un peu devant l'autre. */
+function appui(e, A, l, L, i, out) {
+  const y = e.yaw + A.pelv, k = e.cfg.scale, x = l.thigh.position.x * (A.bouge ? .92 : 1.25), z = (A.bouge ? 0 : (i ? -.09 : .09)) + (l.pied ? .10 : .03);
+  out.set(e.pos.x + (Math.cos(y) * x + Math.sin(y) * z) * k, 0, e.pos.z + (-Math.sin(y) * x + Math.cos(y) * z) * k); return out;
+}
+/** Recul du tir : l'arme part en arrière, le buste encaisse. */
+function reculRobot(e) { const A = e.an; if (!A) return; const f = { grunt: 1.0, rusher: 2.6, heavy: .55, chef: .6, sniper: 2.8, drone: .8 }[e.type]; A.rk[1] += f * 2.4; A.tx[1] -= f * .55; A.ty[1] += f * rand(-.5, .5); A.secoue = .1; }
+/** Coup reçu : le buste et la tête partent dans le sens de la balle, les jambes fléchissent. */
+function encaisse(e, amt, part, dir) {
+  const A = e.an || nouvelAnim(e), c = Math.cos(e.yaw), s = Math.sin(e.yaw), z = dir.x * s + dir.z * c, x = dir.x * c - dir.z * s, f = clamp(amt / 34, .35, 2.6) / (e.hpMax > 200 ? 2.4 : 1);
+  A.coup = amt; A.tx[1] += z * f * 4.2; A.tz[1] -= x * f * 3.6; A.ty[1] += rand(-2.4, 2.4) * f; A.bas[1] -= f * .55;
+  const t = part === 'head' ? 9 : 3; A.hx[1] += z * f * t; A.hz[1] -= x * f * t;
+}
+
+function poserRobot(e, dt, dist) {
+  if (dt <= 0) return; const A = e.an || nouvelAnim(e), c = e.cfg, k = c.scale, p = e.pos, traq = e.type === 'rusher', lourd = !!e.spin;
+  // vitesse et accélération réelles (un robot bloqué par un mur ne pédale pas)
+  vA.subVectors(p, A.lp); if (vA.lengthSq() > 4) { poserPieds(e, A); vA.set(0, 0, 0); } A.lp.copy(p); vA.y = 0; vA.divideScalar(dt);
+  vB.copy(A.v); A.v.lerp(vA, 1 - Math.exp(-16 * dt)); vB.subVectors(A.v, vB).divideScalar(dt); A.a.lerp(vB, 1 - Math.exp(-7 * dt));
+  const cy = Math.cos(e.yaw), sy = Math.sin(e.yaw), vl = Math.hypot(A.v.x, A.v.z) / k, vz = (A.v.x * sy + A.v.z * cy) / k, vx = (A.v.x * cy - A.v.z * sy) / k, az = (A.a.x * sy + A.a.z * cy) / k, ax = (A.a.x * cy - A.a.z * sy) / k;
+  const avant = A.bouge; A.bouge = vl > (A.bouge ? .22 : .38);
+  // allure : part du cycle au sol, longueur de foulée, cadence ; course au-delà de ~2,6 m/s
+  const D = clamp(.72 - .1 * vl, .3, .64), foul = Math.min(.75 + .5 * vl, (traq ? .86 : .74) / D), f = A.bouge ? vl / foul : 0, Tv = f ? (1 - D) / f : .28, Ta = f ? D / f : 0, course = smooth(2.3, 3.2, vl);
+  if (A.bouge && !avant) { const d = A.j.map(L => (L.p.x - p.x) * A.v.x + (L.p.z - p.z) * A.v.z); A.ph = Math.floor(A.ph) + 1 + D - (d[1] < d[0] ? .5 : 0); }   // départ : le pied le plus en retard se lève d'abord
+  A.ph += dt * f; e.phase = A.ph * TAU;
+  // bassin tourné vers le déplacement : pas de côté et marche arrière
+  let dv = A.bouge ? Math.atan2(vx, vz) : 0; if (Math.abs(dv) > 1.9) dv -= Math.PI * Math.sign(dv); A.pelv = damp(A.pelv, clamp(dv, -1.15, 1.15) * .55, 7, dt);
+  let enAir = 0; for (const L of A.j) if (L.u >= 0) enAir++;
+  e.legs.forEach((l, i) => {
+    const L = A.j[i], q = frac(A.ph + i * .5);
+    appui(e, A, l, L, i, vA); const yb = e.yaw + A.pelv * 1.15;
+    if (L.u < 0) {
+      const ecart = Math.hypot(vA.x - L.p.x, vA.z - L.p.z) / k, tourne = Math.abs(angDiff(L.y, yb));
+      const n = Math.floor(A.ph + i * .5), part = A.bouge ? q >= D && L.n !== n || ecart > (enAir ? .72 : .56) : !enAir && (ecart > .13 || tourne > .42);
+      if (part) { L.u = 0; L.n = A.bouge ? n : -1; L.de.copy(L.p); L.dy = L.y; L.pit0 = L.pit; L.k = A.bouge && q >= D ? clamp((1 - q) / (1 - D), .55, 1) : A.bouge ? .8 : 1; L.T = .30; enAir++; }
+    }
+    if (L.u >= 0) {
+      if (A.bouge) L.T = Tv * L.k; L.u += dt / L.T; const u = Math.min(1, L.u), reste = (1 - u) * L.T + Ta * .5;
+      L.vers.set(vA.x + A.v.x * reste, 0, vA.z + A.v.z * reste); L.vers.y = groundAt(L.vers.x, L.vers.z, .08, p.y + .1);
+      const s = u * u * (3 - 2 * u), h = (.055 + clamp(vl * .035, 0, .16)) * k + Math.max(0, L.vers.y - L.de.y) * .5;
+      L.p.lerpVectors(L.de, L.vers, s); L.p.y = lerp(L.de.y, L.vers.y, smooth(0, .8, u)) + Math.sin(Math.PI * Math.pow(u, .85)) * h; L.y = L.dy + angDiff(L.dy, yb) * s;
+      L.pit = u < .5 ? lerp(L.pit0, .1, smooth(0, .5, u)) : lerp(.1, -clamp(vl * .1, 0, .28), smooth(.5, 1, u));
+      if (u >= 1) { L.p.copy(L.vers); L.u = -1; if (lourd && dist < 40 && vl > .4) for (let n = 0; n < 4; n++) smoke.emit(L.p.x, L.p.y + .04, L.p.z, rand(-.9, .9), rand(.1, .4), rand(-.9, .9), .42, .38, .33, rand(.10, .2), rand(.14, .26), rand(.5, .9), -.05, 2.2, 1.1); }
+    } else {
+      const s = A.bouge ? clamp(q / D, 0, 1) : 0; L.pit = A.bouge ? smooth(.52, 1, s) * clamp(.15 + vl * .24, 0, .72) - (1 - smooth(0, .2, s)) * clamp(vl * .1, 0, .28) : damp(L.pit, 0, 14, dt);
+    }
+  });
+  // bassin : hauteur, rebond, transfert du poids sur la jambe d'appui, inclinaison dans l'accélération
+  const ph = A.ph * TAU, marche = A.bouge ? Math.min(1, vl / 1.1) : 0; A.am = damp(A.am || 0, marche, 9, dt);
+  const l0 = e.legs[0], c0 = A.j[0].cote, Lg = l0.L1 + l0.L2, hp = l0.pied ? .213 : l0.h, tend = traq ? .84 : lerp(.972, .948, A.vise) - clamp(vl * .009, 0, .045);
+  ressort(A.bas, 13, .75, dt); const mini = Math.min(A.j[0].u < 0 ? A.j[0].p.y : 9, A.j[1].u < 0 ? A.j[1].p.y : 9, p.y); A.wy = damp(A.wy, lerp(p.y, mini, .75), 13, dt); A.wy = Math.abs(A.wy - p.y) > .9 ? p.y : clamp(A.wy, p.y - .32 * k, p.y + .22 * k);   // une marche plie les jambes, jamais jusqu'au sol
+  let hy = (A.wy - p.y) / k + Lg * tend + hp - l0.thigh.position.y - Math.cos(2 * (ph - course * D * Math.PI)) * (.016 + course * .022) * A.am + clamp(A.bas[0], -.22, .05) + Math.sin(T * 1.5 + A.graine) * .004;
+  A.penche = damp(A.penche, clamp(vz * .024 + az * .012, -.2, traq ? .42 : .26), 8, dt); A.roule = damp(A.roule, -clamp(vx * .022 + ax * .010, -.17, .17), 8, dt);
+  const av = clamp(vz / 1.2, -1, 1), dx = c0 * .030 * Math.sin(ph) * A.am * (1 - course * .6), ry = -c0 * .13 * Math.cos(ph) * A.am * av, rz = c0 * .045 * Math.sin(ph) * A.am;
+  euler(qH, A.penche * .55, A.pelv + ry, A.roule * .6 + rz);
+  // jambes : on descend le bassin si un pied posé est hors de portée, puis genou, cheville, pied à plat
+  const ank = [vC, vD];
+  e.legs.forEach((l, i) => {
+    const L = A.j[i], q = ank[i], a = L.pit; let y, z;
+    if (l.pied) { const m = -.5 + Math.max(0, a) * .9; const a2 = a * .8, b = a2 > 0 ? -.21 : .05; y = .2 * Math.cos(m) + .0375 * Math.cos(a2) - b * Math.sin(a2); z = .2 * Math.sin(m) - b + .0375 * Math.sin(a2) + b * Math.cos(a2); L.m = m; }
+    else { const b = a > 0 ? -l.av : l.ar; y = l.h * Math.cos(a) - b * Math.sin(a); z = -b + l.h * Math.sin(a) + b * Math.cos(a); }
+    const fy = L.y - e.yaw, wx = (L.p.x - p.x) / k, wz = (L.p.z - p.z) / k; q.set(wx * cy - wz * sy + Math.sin(fy) * z, (L.p.y - p.y) / k + y, wx * sy + wz * cy + Math.cos(fy) * z);
+    vB.copy(l.thigh.position).applyQuaternion(qH); const R = Lg * .998, h2 = (q.x - vB.x - dx) ** 2 + (q.z - vB.z) ** 2; if (L.u < 0 && h2 < R * R) hy = Math.min(hy, Math.max(hy - .14, q.y + Math.sqrt(R * R - h2) - vB.y));
+  });
+  const H = e.hips; H.position.set(dx, hy, 0); H.quaternion.copy(qH); qB.copy(qH).invert();
+  e.legs.forEach((l, i) => {
+    const L = A.j[i], fy = L.y - e.yaw, m = (fy + A.pelv) * .5; vB.copy(l.thigh.position).applyQuaternion(qH).add(H.position);
+    const b = plier(vB, ank[i], l.L1, l.L2, vE.set(Math.sin(m), .12, Math.cos(m)), 1, qA); l.thigh.quaternion.copy(qB).multiply(qA); l.knee.rotation.set(b, 0, 0);
+    qC.setFromAxisAngle(vE.set(1, 0, 0), b); qA.multiply(qC).invert(); euler(qC, l.pied ? L.m : L.pit, fy); l.ank.quaternion.copy(qA).multiply(qC); if (l.pied) l.pied.rotation.x = -L.m + L.pit * .8;
+  });
+  // buste : garde l'arme sur la cible pendant que le bassin travaille
+  const al = e.alert === undefined ? 2 : e.alert, veut = e.burst > 0 || e.charge > 0 || al === 2 && e.los ? 1 : al === 2 ? .55 : al === 1 ? .6 : 0; A.vise = damp(A.vise, veut, veut > A.vise ? 9 : 3.5, dt);
+  const V = A.vise, viseur = smooth(.6, 1, V), dy = camera.position.y - (p.y + 1.45 * k), pit = al === 2 && e.los ? clamp(Math.atan2(dy, dist), -.6, .6) : 0; A.pit = damp(A.pit, pit, 9, dt);
+  for (const s of [A.tx, A.tz, A.ty]) ressort(s, 15, .42, dt); ressort(A.rk, 24, .55, dt); ressort(A.hx, 17, .38, dt); ressort(A.hz, 17, .38, dt); A.secoue = Math.max(0, A.secoue - dt);
+  const tir = lourd && A.secoue > 0 ? .012 : 0, base = traq ? .35 : 0, tors = e.gun ? lerp(.16, .36, V) : 0, contre = c0 * lerp(.12, .035, V) * Math.cos(ph) * A.am * av, bx = clamp(A.tx[0], -.5, .5), bz = clamp(A.tz[0], -.45, .45), by = clamp(A.ty[0], -.5, .5);
+  euler(qT, base + A.penche * lerp(1, .5, V) - A.pit + bx + Math.sin(T * 1.5 + A.graine) * .006 + rand(-tir, tir), tors + contre + by + A.tet[0] * .25 * (1 - V), -rz * .4 + A.roule * .5 + bz + rand(-tir, tir));
+  e.torso.quaternion.copy(qB).multiply(qT); vA.copy(e.torso.position).applyQuaternion(qH).add(H.position);   // vA : base du buste
+  qB.copy(qT).invert();
+  // tête : regard par à-coups de servomoteur en patrouille, cible fixée en combat
+  A.tTot -= dt; if (A.tTot <= 0) { const la = al === 1 ? 1.1 : .85; A.tTot = al === 1 ? rand(.35, .9) : rand(.7, 2.6); A.but[0] = Math.random() < .3 ? 0 : rand(-la, la); A.but[1] = rand(-.10, .16); }
+  const fixe = al === 2 && e.los; A.tet[0] = damp(A.tet[0], fixe ? 0 : A.but[0] * (A.bouge ? .7 : 1), fixe ? 14 : 11, dt); A.tet[1] = damp(A.tet[1], fixe ? -A.pit : A.but[1], 11, dt);
+  euler(qA, A.tet[1] + clamp(A.hx[0], -.7, .7) + bx * .4, A.tet[0] + by * .5, clamp(A.hz[0], -.6, .6) + bz * .4); e.head.quaternion.copy(qB).multiply(qA);
+  const rk = clamp(A.rk[0], -.05, .5);
+  if (e.gun) {
+    // arme tenue à deux mains : basse en travers du corps, ou épaulée ; les bras suivent la crosse et le fût
+    const G = e.gun, sn = e.type === 'sniper', bal = Math.sin(ph) * A.am * (1 - V); vB.set(lerp(.13, .13, V), lerp(.29, .46, V) + Math.abs(bal) * .008, lerp(.22, .205, V) - rk * .30);
+    euler(qC, lerp(.78, 0, smooth(0, .92, V)) - A.pit * V + bx * .35 - rk * .32 + bal * .02, lerp(-.60, 0, smooth(.05, 1, V)) + by * .3 + contre * .5 + A.roule * .1, lerp(.25, 0, V)); euler(qD, -A.pit * V + (base + A.penche) * .4, tors * .35 * (1 - V) + by * .3); vB.applyQuaternion(qD).add(vA);   // place de l'arme dans le repère du robot
+    G.position.copy(vB).sub(vA).applyQuaternion(qB); G.quaternion.copy(qB).multiply(qC);
+    for (let i = 0; i < 2; i++) {
+      const a = e.arms[i], g = i ? vC.set(-.005, -.055, lerp(.15, sn ? .24 : .25, V)) : vC.set(.004, -.10, -.055); g.applyQuaternion(G.quaternion).add(G.position);
+      const b = plier(a.sh.position, g, .34, .31, vE.set(i ? -.55 : .75, -1, i ? -.05 : -.45), -1, a.sh.quaternion); a.el.quaternion.setFromAxisAngle(vE.set(1, 0, 0), b);
+    }
+  } else if (lourd) {
+    const [m, b] = e.arms, bal = Math.sin(ph) * c0 * A.am * av; m.sh.rotation.set(lerp(-.62 + bal * .16, -1.35, V) - rk * .16 + rand(-tir, tir), -.10, 0); m.el.rotation.x = lerp(-.62, -.25, V) + rk * .20 + rand(-tir, tir) * 2;
+    b.sh.rotation.set(lerp(-.35 - bal * .30, -1.0, V) + bx * .5, lerp(.20, .45, V), lerp(-.08, 0, V)); b.el.rotation.x = lerp(-.55 - Math.max(0, bal) * .2, -.9, V);
+  } else {
+    // traqueur : bras qui pompent en course, fusil levé et lame armée au contact
+    const [g, l] = e.arms, bal = Math.sin(ph) * c0 * A.am * av, pr = V * (1 - smooth(4, 7, dist)); g.sh.rotation.set(lerp(-.45 + bal * .75, -1.3, viseur) - base * .0 - rk * .5, -.15, lerp(.12, 0, V)); g.el.rotation.x = lerp(-1.05, -.2, viseur) + rk * .35;
+    l.sh.rotation.set(lerp(lerp(-.25, -.55, V) - bal * .85, -1.75 + Math.sin(T * 5 + A.graine) * .08, pr), .35, lerp(-.15, -.35, pr)); l.el.rotation.x = lerp(-1.0, -1.35, pr);
+  }
+}
+
+/** Drone : s'incline dans l'accélération, la caméra et le canon suivent la cible, les coups le déséquilibrent. */
+function poserDrone(e, dt, dist) {
+  if (dt <= 0) return; const A = e.an || nouvelAnim(e), p = e.pos; for (const r of e.rotors) r.rotation.y += dt * 40;
+  vB.copy(A.v); A.v.lerp(vA.set(e.vel.x, 0, e.vel.z), 1 - Math.exp(-14 * dt)); vB.subVectors(A.v, vB).divideScalar(dt); A.a.lerp(vB, 1 - Math.exp(-5 * dt));
+  const cy = Math.cos(e.yaw), sy = Math.sin(e.yaw), vz = A.v.x * sy + A.v.z * cy, vx = A.v.x * cy - A.v.z * sy, az = A.a.x * sy + A.a.z * cy, ax = A.a.x * cy - A.a.z * sy;
+  for (const s of [A.tx, A.tz, A.ty]) ressort(s, 9, .28, dt); ressort(A.rk, 20, .5, dt); const g = A.graine;
+  A.penche = damp(A.penche, clamp(vz * .030 + az * .030, -.42, .42), 6, dt); A.roule = damp(A.roule, -clamp(vx * .036 + ax * .030, -.45, .45), 6, dt);
+  e.root.rotation.x = A.penche + clamp(A.tx[0], -.9, .9) + Math.sin(T * 2.3 + g) * .018 - clamp(A.rk[0], -.1, .4) * .5; e.root.rotation.z = A.roule + clamp(A.tz[0], -.9, .9) + Math.sin(T * 1.7 + g * 2) * .025; e.root.rotation.y = e.yaw + clamp(A.ty[0], -.6, .6);
+  const vu = (e.alert === undefined || e.alert === 2) && e.los; A.pit = damp(A.pit, vu ? clamp(Math.atan2(p.y - camera.position.y, dist), -.3, 1.2) : .35 + Math.sin(T * .6 + g) * .15, 8, dt);
+  A.tTot -= dt; if (A.tTot <= 0) { A.tTot = rand(.5, 1.8); A.but[0] = rand(-.8, .8); } A.tet[0] = damp(A.tet[0], vu ? 0 : A.but[0], 10, dt);
+  const x = A.pit - e.root.rotation.x; e.head.rotation.set(x, A.tet[0], -e.root.rotation.z); e.gun.rotation.set(x * .9 - clamp(A.rk[0], 0, .5) * .6, 0, 0); e.gun.position.z = .05 - clamp(A.rk[0], 0, .5) * .12;
+}
+
+/* ---------- chute articulée : 15 points reliés, gravité, sol, murs ----------
+   0-1 hanches, 2-3 épaules, 4 tête, 5-6 genoux, 7-8 chevilles, 9-10 coudes, 11-12 mains, 13-14 bouts de pied */
+const RAYON = [.12, .12, .14, .14, .12, .075, .075, .06, .06, .065, .065, .06, .06, .035, .035], CH_H = 1 / 90;
+function tomber(e, dir, part) {
+  const A = e.an || nouvelAnim(e), k = e.cfg.scale, N = [], c = clamp((A.coup || 40) / 55, .5, 4.2) / (e.hpMax > 200 ? 1.7 : 1), loc = (o, x, y, z) => o.localToWorld(new V3(x, y, z));
+  const [l0, l1] = e.legs, [a0, a1] = e.arms, bt = l => l.pied ? loc(l.pied, 0, -.02, .16) : loc(l.ank, 0, -.05, .17);
+  for (const p of [loc(l0.thigh, 0, 0, 0), loc(l1.thigh, 0, 0, 0), loc(a0.sh, 0, 0, 0), loc(a1.sh, 0, 0, 0), loc(e.head, 0, .17, 0), loc(l0.knee, 0, 0, 0), loc(l1.knee, 0, 0, 0), loc(l0.ank, 0, 0, 0), loc(l1.ank, 0, 0, 0), loc(a0.el, 0, 0, 0), loc(a1.el, 0, 0, 0), loc(a0.el, 0, -.31, 0), loc(a1.el, 0, -.31, 0), bt(l0), bt(l1)]) N.push({ p, o: new V3(), r: RAYON[N.length] * k, g: 0, y0: p.y });
+  if (e.type === 'heavy' || e.type === 'chef') { N[2].r = N[3].r = .22 * k; N[0].r = N[1].r = .16 * k; }
+  // vitesse de départ : l'élan du robot, plus la poussée du coup, plus forte là où il a porté
+  const boum = (A.coup || 0) > 110 && part === 'body', av = vA.set(e.vel.x + e.kb.x * .25, e.vy * .3, e.vel.z + e.kb.z * .25).clone(), F = [1, 1, 1.7, 1.7, part === 'head' ? 4.2 : 1.8, .5, .5, .15, .15, 1.2, 1.2, 1, 1, .1, .1];
+  N.forEach((n, i) => { const f = (boum ? 1.5 + F[i] * .3 : F[i]) * c * 1.15; vB.copy(av).multiplyScalar(i > 6 && i < 9 || i > 12 ? .4 : 1).addScaledVector(dir, f); vB.y += boum ? c * rand(.6, 1.1) : part === 'head' && i === 4 ? 1 : 0; vB.x += rand(-.35, .35); vB.z += rand(-.35, .35); n.o.copy(n.p).addScaledVector(vB, -CH_H); });
+  const lien = (i, j, a = 1, b = 1) => { const d = N[i].p.distanceTo(N[j].p); return [i, j, d * a, d * b]; }, Lj = (l0.L1 + l0.L2) * k, K = [], R = [];
+  for (const [i, j] of [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3], [2, 4], [3, 4], [0, 5], [1, 6], [2, 9], [3, 10], [9, 11], [10, 12], [7, 13], [8, 14]]) K.push(lien(i, j));
+  K.push([5, 7, l0.L2 * k, l0.L2 * k], [6, 8, l0.L2 * k, l0.L2 * k]);
+  K.push(lien(0, 4, .86, 1.02), lien(1, 4, .86, 1.02));                                      // cou
+  const j0 = [0, 7, 0, Lj], j1 = [1, 8, 0, Lj], raide = [N[0].p.distanceTo(N[7].p) * .96, N[1].p.distanceTo(N[8].p) * .96]; R.push(j0, j1, [2, 11, .26 * k, .66 * k], [3, 12, .26 * k, .66 * k], [5, 6, .16 * k, 9], [7, 8, .15 * k, 9], [5, 13, .36 * k, .50 * k], [6, 14, .36 * k, .50 * k]);   // butées des genoux, coudes, chevilles
+  for (const i of [5, 6]) for (const j of [2, 3]) R.push([i, j, (j - 2 === i - 5 ? .70 : .60) * k, 9]); for (const i of [11, 12, 9, 10]) for (const j of [0, 1]) R.push([i, j, .17 * k, 9]);
+  const mou = boum ? .12 : rand(.45, .85), pa = Math.atan2(dir.x, dir.z) + rand(-.7, .7);
+  A.ch = { N, K: K.concat(R), j: [j0, j1], raide, Lj, mou, px: Math.sin(pa), pz: Math.cos(pa), cede: rand(0, .35) * (Math.random() < .5 ? -1 : 1), reste: 0, calme: 0, dort: false, tic: rand(.25, .7), sol: false, cote: Math.sign(l0.thigh.position.x), coteB: Math.sign(a0.sh.position.x) };
+  if (e.gun && e.gun.parent !== scene) { const g = e.gun; vC.copy(dir).multiplyScalar(.3); e.detach(g, vC, .6); const d = e.debris[e.debris.length - 1]; d.w.set(rand(-3, 3), rand(-2, 2), rand(-3, 3)); }
+}
+/** Morceau arraché (tête, bras, arme) : un bâton entre deux points a et b, qui rebondit, roule et finit couché. */
+const AXES = { bras: [0, 0, 0, 0, -.62, 0, .07], arme: [0, 0, -.10, 0, 0, .52, .045], tete: [0, .06, 0, 0, .27, 0, .12] };
+function majDebris(e, d, dt) {
+  const k = e.cfg.scale, o = d.o;
+  if (!d.p) {
+    const x = AXES[o === e.head ? 'tete' : o === e.gun ? 'arme' : 'bras']; o.updateMatrixWorld(true); d.la = new V3(x[0], x[1], x[2]); d.r = x[6] * k; d.p = [o.localToWorld(d.la.clone()), o.localToWorld(new V3(x[3], x[4], x[5]))];
+    d.L = d.p[0].distanceTo(d.p[1]); d.ax = new V3().subVectors(d.p[1], d.p[0]).normalize(); vA.crossVectors(d.w, d.ax).multiplyScalar(d.L * .5); d.q = [d.p[0].clone().addScaledVector(d.v, -CH_H).addScaledVector(vA, CH_H), d.p[1].clone().addScaledVector(d.v, -CH_H).addScaledVector(vA, -CH_H)]; d.tour = d.w.dot(d.ax) * .5; d.reste = 0; d.n = { p: null, o: null, r: d.r, g: 0 };
+  }
+  if (d.dort) return; d.reste = Math.min(d.reste + dt, .06); let v = 0; const g = d.p.map(p => groundAt(p.x, p.z, .04, p.y - .3)); let sol = false;
+  while (d.reste >= CH_H) {
+    d.reste -= CH_H;
+    for (let i = 0; i < 2; i++) { const p = d.p[i], q = d.q[i], x = (p.x - q.x) * .997, y = (p.y - q.y) * .997, z = (p.z - q.z) * .997; q.copy(p); p.x += x; p.y += y - 15 * CH_H * CH_H; p.z += z; }
+    for (let it = 0; it < 4; it++) { vA.subVectors(d.p[1], d.p[0]); const l = vA.length() || 1e-4; vA.multiplyScalar((l - d.L) / l * .5); d.p[0].add(vA); d.p[1].sub(vA); for (let i = 0; i < 2; i++) if (d.p[i].y < g[i] + d.r) d.p[i].y = g[i] + d.r; }
+    for (let i = 0; i < 2; i++) { const p = d.p[i], q = d.q[i]; if (p.y <= g[i] + d.r + .002) { const vy = (p.y - q.y) / CH_H; sol = true; q.x = p.x - (p.x - q.x) * .86; q.z = p.z - (p.z - q.z) * .86; q.y = p.y - Math.max(0, vy) * CH_H * .2; } d.n.p = p; d.n.o = q; d.n.g = g[i]; murs(d.n, p.y - .3); }
+  }
+  for (let i = 0; i < 2; i++) v = Math.max(v, d.p[i].distanceTo(d.q[i]) / CH_H);
+  if (sol && !d.choc) { d.choc = true; SFX.debris(d.p[0], 'metal', .5, 4); }
+  if (sol) d.tour *= Math.exp(-5 * dt); vA.subVectors(d.p[1], d.p[0]).normalize(); qA.setFromUnitVectors(d.ax, vA); qC.setFromAxisAngle(vA, d.tour * dt); d.ax.copy(vA); o.quaternion.premultiply(qA).premultiply(qC);
+  o.position.copy(d.p[0]).sub(vB.copy(d.la).multiply(o.scale).applyQuaternion(o.quaternion)); if (sol && v < .08 && e.deadT > 1) d.dort = true;
+}
+function majChute(e, dt) {
+  const A = e.an, C = A && A.ch; if (!C) return; const N = C.N, k = e.cfg.scale;
+  if (e.deadT < .7) e.glowMat.emissiveIntensity = Math.random() < .45 - e.deadT * .5 ? rand(1, 4) : 0; else e.glowMat.emissiveIntensity = 0;   // les yeux grésillent puis s'éteignent
+  if (!C.dort) {
+    // obstacles autour, relevés une fois par image
+    for (const n of N) n.g = groundAt(n.p.x, n.p.z, .05, n.p.y - .32); const gb = Math.min(N[0].g, N[1].g) + .9 * k; for (const n of N) if (n.g > gb) n.g = gb - .9 * k;   // pas de robot accroché par la tête en haut d'un mur
+    // les jambes cèdent peu à peu, l'une avant l'autre : le robot bascule au lieu de s'écrouler sur place
+    C.j.forEach((q, i) => { const t = smooth(.04, C.mou * (1 + (i ? C.cede : -C.cede)), e.deadT); q[2] = lerp(C.raide[i], C.Lj * .38, t); });
+    if (!C.vire && e.deadT > 1.15 && (N[2].p.y + N[3].p.y) * .5 - gb > -.35 * k) { C.vire = true; const a = Math.atan2(-C.px, -C.pz) + rand(-.6, .6); C.px = Math.sin(a); C.pz = Math.cos(a); }   // adossé à un mur : il glisse de l'autre côté
+    const hb = (N[2].p.y + N[3].p.y) * .5 - Math.max(N[0].g, N[1].g), tombe = hb > .55 * k ? 5 * smooth(.15, 1.1, e.deadT) * (1 + smooth(1.2, 2.4, e.deadT) * 1.5) * CH_H * CH_H : 0;   // plus personne aux commandes : le buste finit toujours par partir
+    C.reste = Math.min(C.reste + dt, .06); let vmax = 0;
+    while (C.reste >= CH_H) {
+      C.reste -= CH_H;
+      for (const n of N) { const vx = (n.p.x - n.o.x) * .994, vy = (n.p.y - n.o.y) * .994, vz = (n.p.z - n.o.z) * .994; n.o.copy(n.p); n.p.x += vx; n.p.y += vy - 15 * CH_H * CH_H; n.p.z += vz; }
+      if (tombe) for (let i = 2; i < 5; i++) { N[i].p.x += C.px * tombe; N[i].p.z += C.pz * tombe; }
+      for (let it = 0; it < 8; it++) {
+        for (const [i, j, a, b] of C.K) { const P1 = N[i].p, P2 = N[j].p; vA.subVectors(P2, P1); const d = vA.length() || 1e-4, but = d < a ? a : d > b ? b : d; if (but === d) continue; vA.multiplyScalar((d - but) / d * .5); P1.add(vA); P2.sub(vA); }
+        // les genoux ne plient que vers l'avant du bassin
+        repere(N[C.cote > 0 ? 1 : 0].p, N[C.cote > 0 ? 0 : 1].p, vB.addVectors(N[2].p, N[3].p).sub(N[0].p).sub(N[1].p), vC);
+        for (let j = 0; j < 2; j++) { const h = N[j].p, g = N[5 + j].p, c = N[7 + j].p; vD.addVectors(h, c).multiplyScalar(.5).sub(g).negate(); const s = vD.dot(vC); if (s < .02 * k) { const m = (.02 * k - s) * .4; g.addScaledVector(vC, m); h.addScaledVector(vC, -m * .5); c.addScaledVector(vC, -m * .5); } }
+        for (const n of N) if (n.p.y < n.g + n.r) n.p.y = n.g + n.r;
+      }
+      for (const n of N) if (n.p.y <= n.g + n.r + .002) {   // frottement au sol
+        const vy = (n.p.y - n.o.y) / CH_H; if (!C.sol && (n === N[2] || n === N[3] || n === N[0] || n === N[4])) { C.sol = true; C.choc = true; }
+        n.o.x = n.p.x - (n.p.x - n.o.x) * .72; n.o.z = n.p.z - (n.p.z - n.o.z) * .72; n.o.y = n.p.y - Math.max(0, vy) * CH_H * .1;
+      }
+      for (const n of N) murs(n, e.pos.y);
+    }
+    for (const n of N) vmax = Math.max(vmax, n.p.distanceToSquared(n.o)); vmax = Math.sqrt(vmax) / CH_H;
+    if (C.choc) { C.choc = false; e.torso.getWorldPosition(vE); SFX.debris(vE, 'metal', e.cfg.scale > 1.1 ? 1.3 : .8, 5); dust(vE, vD.set(0, 1, 0), e.cfg.scale > 1.1 ? 14 : 8, [.45, .41, .36]); sparks(vE, 6, vD, 3); }
+    // derniers réflexes : un moteur se contracte
+    C.tic -= dt; if (C.tic <= 0 && e.deadT < 2.6) { C.tic = rand(.18, .8); const i = [11, 12, 7, 8, 4][Math.floor(Math.random() * 5)]; N[i].o.y -= rand(.6, 1.7) * CH_H; N[i].o.x += rand(-1.2, 1.2) * CH_H; N[i].o.z += rand(-1.2, 1.2) * CH_H; if (Math.random() < .6) sparks(N[i].p, 4, vD.set(0, 1, 0), 3); }
+    C.calme = vmax < .16 && C.sol ? C.calme + dt : 0; if (C.calme > .35 && e.deadT > 2.6 && hb < .8 * k || e.deadT > 5.5) C.dort = true;
+    poserChute(e, C);
+  }
+}
+/** Avant (z) d'un tronc défini par son axe de côté a→b et son axe vertical h ; écrit aussi vX et vY. */
+function repere(a, b, h, avant) { vY.copy(h).normalize(); vX.subVectors(b, a); vX.addScaledVector(vY, -vX.dot(vY)).normalize(); return avant.crossVectors(vX, vY); }
+function murs(n, y0) {
+  const p = n.p, r = n.r * .8; for (const b of boxesIn(p.x - r, p.z - r, p.x + r, p.z + r)) {
+    if (b.max.y <= n.g + .02 || b.max.y < p.y - n.r * .5 || b.min.y > p.y + r || b.max.y <= y0 + .3 && p.y > b.max.y - .2 || !hitXZ(b, p.x, p.z, r)) continue;
+    const a = p.x + r - b.min.x, c = b.max.x - p.x + r, d = p.z + r - b.min.z, f = b.max.z - p.z + r, m = Math.min(a, c, d, f); if (m > .45) continue;
+    if (m === a) { p.x -= a; n.o.x = p.x; } else if (m === c) { p.x += c; n.o.x = p.x; } else if (m === d) { p.z -= d; n.o.z = p.z; } else { p.z += f; n.o.z = p.z; }
+  }
+}
+/** Reporte les 15 points sur le squelette du robot. */
+function poserChute(e, C) {
+  const k = e.cfg.scale, R = e.root, cy = Math.cos(e.yaw), sy = Math.sin(e.yaw); R.position.set(e.pos.x, e.pos.y, e.pos.z); R.rotation.set(0, e.yaw, 0);
+  const Q = C.L || (C.L = C.N.map(() => new V3())); C.N.forEach((n, i) => { const x = (n.p.x - e.pos.x) / k, z = (n.p.z - e.pos.z) / k; Q[i].set(x * cy - z * sy, (n.p.y - e.pos.y) / k, x * sy + z * cy); });
+  const H = e.hips, t = e.legs[0].thigh.position; vB.addVectors(Q[2], Q[3]).multiplyScalar(.5); vC.addVectors(Q[0], Q[1]).multiplyScalar(.5); vD.subVectors(vB, vC);
+  const g = C.cote > 0 ? [1, 0] : [0, 1]; repere(Q[g[0]], Q[g[1]], vD, vZ); qH.setFromRotationMatrix(_m4.makeBasis(vX, vY, vZ)); vE.copy(vX);
+  H.quaternion.copy(qH); H.position.copy(vC).sub(vA.set(0, t.y, t.z).applyQuaternion(qH));
+  const s = C.coteB > 0 ? [3, 2] : [2, 3]; repere(Q[s[0]], Q[s[1]], vD, vZ); qT.setFromRotationMatrix(_m4.makeBasis(vX, vY, vZ)); const bx = vC.copy(vX); qB.copy(qH).invert(); e.torso.quaternion.copy(qB).multiply(qT);
+  if (e.head.parent !== scene) { vD.subVectors(Q[4], vB); vY.copy(vD).normalize(); vX.copy(bx).addScaledVector(vY, -bx.dot(vY)).normalize(); vZ.crossVectors(vX, vY); qA.setFromRotationMatrix(_m4.makeBasis(vX, vY, vZ)); e.head.quaternion.copy(qT).invert().multiply(qA); }
+  const membre = (a, b, c, axe, sens, base, o1, o2) => {   // segment a→b→c, charnière en x
+    vA.subVectors(b, a).normalize(); vF.subVectors(c, b).normalize(); vX.crossVectors(vA, vF).multiplyScalar(sens).addScaledVector(axe, .12); vY.copy(vA).negate(); vX.addScaledVector(vY, -vX.dot(vY)).normalize(); vZ.crossVectors(vX, vY); qA.setFromRotationMatrix(_m4.makeBasis(vX, vY, vZ));
+    o1.quaternion.copy(base).multiply(qA); const an = Math.atan2(vZ.dot(vF) * -1, -vY.dot(vF)); o2.rotation.set(an, 0, 0); qC.setFromAxisAngle(vD.set(1, 0, 0), an); return qA.multiply(qC);
+  };
+  e.legs.forEach((l, i) => {
+    const q = membre(Q[i], Q[5 + i], Q[7 + i], vE, 1, qB, l.thigh, l.knee); vA.subVectors(Q[13 + i], Q[7 + i]).normalize(); vX.set(1, 0, 0).applyQuaternion(q);
+    if (l.pied) { vY.copy(vA).negate(); vX.addScaledVector(vY, -vX.dot(vY)).normalize(); vZ.crossVectors(vX, vY); qC.setFromAxisAngle(vD.set(1, 0, 0), .60); l.pied.rotation.x = -.35; }
+    else { vZ.copy(vA); vX.addScaledVector(vZ, -vX.dot(vZ)).normalize(); vY.crossVectors(vZ, vX); qC.setFromAxisAngle(vD.set(1, 0, 0), -.286); }
+    qD.setFromRotationMatrix(_m4.makeBasis(vX, vY, vZ)).multiply(qC); l.ank.quaternion.copy(q).invert().multiply(qD);
+  });
+  qB.copy(qT).invert(); e.arms.forEach((a, i) => { if (a.sh.parent === scene) return; membre(Q[2 + i], Q[9 + i], Q[11 + i], bx, -1, qB, a.sh, a.el); });
+}
+/* =========================================================
+   VIE DU DÉCOR — vent dans les arbres et les auvents, papiers et feuilles, corbeaux
+   ========================================================= */
+const VENT = new V3(.862, 0, .507);   // même direction que les panaches de fumée
+const rafale = (t, x, z) => { const a = Math.sin(t * .47 + x * .021 + z * .017), b = Math.sin(t * 1.13 + x * .05 - z * .04); return .55 + 2.4 * Math.max(0, a * .7 + b * .3) ** 2; };   // 0,55 à 3 : force locale du vent
+const GLSL_VENT = `uniform float uVent; float rafale(vec2 p){ float a = sin(uVent * .47 + p.x * .021 + p.y * .017), b = sin(uVent * 1.13 + p.x * .05 - p.y * .04); float r = max(0.0, a * .7 + b * .3); return .55 + 2.4 * r * r; }\n`;
+/* ---------- arbres : le tronc plie, les branches battent, l'ombre suit ---------- */
+const ventArbre = s => {
+  s.uniforms.uVent = uVent; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + GLSL_VENT).replace('#include <begin_vertex>', `#include <begin_vertex>
+    #ifdef USE_INSTANCING
+    { mat3 mi = mat3(instanceMatrix); vec3 pm = mi * position; vec2 b0 = instanceMatrix[3].xz; float h = max(pm.y, 0.0), r = length(pm.xz), f = rafale(b0), e2 = dot(mi[0], mi[0]);
+      float a = sin(uVent * 1.25 + b0.x * .35 + b0.y * .21), b = sin(uVent * 3.1 + b0.x * 1.3 + r * 1.1 + pm.y * .4), c = sin(uVent * 2.3 + pm.x * 1.7 + pm.z * 1.3);
+      vec3 dv = vec3(.862, 0.0, .507) * f * (h * h * .0006 * (a + .9) + r * h * .0011 * b); dv.y += r * .010 * f * c; transformed += (dv * mi) / e2; }
+    #endif`);
+};
+const OMBRE_ARBRE = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }); OMBRE_ARBRE.onBeforeCompile = ventArbre; OMBRE_ARBRE.customProgramCacheKey = () => 'ventArbreO';
+for (const k of ['arbre1', 'arbre2', 'arbre3']) for (const p of DECO[k].parts) { const m = p.m.clone(); m.defines = { ...p.m.defines }; m.onBeforeCompile = s => { pbrPatch(s); ventArbre(s); }; m.customProgramCacheKey = () => 'ventArbre'; p.m = m; }
+/* ---------- auvents de toile : bord libre qui bat ---------- */
+MATS.toile.onBeforeCompile = s => {
+  pbrPatch(s); s.uniforms.uVent = uVent; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + GLSL_VENT).replace('#include <begin_vertex>', `#include <begin_vertex>
+    { float l = 1.0 - uv.y, f = rafale(position.xz); transformed += normal * f * l * (.030 * sin(uVent * 3.3 + position.x * 1.9 + position.z * 1.7 - l * 2.0) + .014 * sin(uVent * 7.1 + position.x * 3.7 - position.z * 3.1)); }`);
+};
+MATS.toile.customProgramCacheKey = () => 'ventToile';
+
+/* ---------- papiers et feuilles mortes ---------- */
+const FEUILLES = { L: [], NP: 40, NF: 90 };
+function initFeuilles() {
+  const atlas = tex(1024, 1024, (g, w) => {
+    const c = w / 2, lignes = (x, y, l, n, p, h) => { for (let i = 0; i < n; i++) g.fillRect(x, y + i * p, l * (i === n - 1 ? .6 : rand(.93, 1)), h); };
+    const fond = (x, y, t) => { g.fillStyle = t; g.fillRect(x, y, c, c); };
+    fond(0, 0, '#c9bd9f'); g.fillStyle = '#26221c'; g.font = 'bold 74px Georgia'; g.textAlign = 'center'; g.fillText('LE LITTORAL', c / 2, 84); g.fillRect(24, 104, c - 48, 4); g.font = 'bold 40px Georgia'; g.fillText('SECTEUR 7 ÉVACUÉ', c / 2, 154); g.fillStyle = '#5d564a'; g.fillRect(28, 176, 220, 150); g.fillStyle = '#3e382f'; for (let k = 0; k < 3; k++) lignes(268, 180 + k * 104, 218, 7, 13, 5); lignes(28, 344, 220, 12, 13, 5);   // journal
+    fond(c, 0, '#d5cdb8'); g.fillStyle = '#7a1710'; g.fillRect(c + 24, 24, c - 48, 78); g.fillStyle = '#e6dcc4'; g.font = 'bold 54px Arial'; g.fillText('AVIS', c + c / 2, 82); g.fillStyle = '#2b2823'; g.font = 'bold 34px Arial'; g.fillText('COUVRE-FEU 20 H', c + c / 2, 160); lignes(c + 40, 196, c - 80, 15, 18, 7); g.strokeStyle = '#7a1710'; g.lineWidth = 6; g.beginPath(); g.arc(c + 390, 440, 40, 0, TAU); g.stroke();   // avis
+    fond(0, c, '#cfc9ba'); g.strokeStyle = '#6d6a62'; g.lineWidth = 3; for (let i = 0; i < 12; i++) g.strokeRect(30, c + 90 + i * 32, c - 60, 32); g.fillStyle = '#39362f'; g.font = 'bold 30px Arial'; g.fillText('BON DE LIVRAISON', c / 2, c + 58); for (let i = 0; i < 9; i++) g.fillRect(44, c + 102 + i * 32, rand(80, 380), 7);   // bordereau
+    fond(c, c, '#bfb497'); g.fillStyle = 'rgba(60,46,28,.5)'; for (let i = 0; i < 14; i++) g.fillRect(c + 40, c + 50 + i * 30, rand(200, c - 80), 6);
+    for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(${70 + rand(0, 40)},${50 + rand(0, 26)},24,${rand(.03, .16)})`; g.beginPath(); g.arc(rand(0, w), rand(0, w), rand(4, 60), 0, TAU); g.fill(); } g.strokeStyle = 'rgba(40,32,20,.16)'; g.lineWidth = 3; for (let i = 0; i < 40; i++) { g.beginPath(); g.moveTo(rand(0, w), rand(0, w)); g.lineTo(rand(0, w), rand(0, w)); g.stroke(); }
+  });
+  const gp = new THREE.PlaneGeometry(.21, .297, 4, 6); { const p = gp.attributes.position, u = gp.attributes.uv; for (let i = 0; i < p.count; i++) { const x = p.getX(i) / .105, y = p.getY(i) / .148; p.setZ(i, .016 * x * x + .013 * Math.sin(y * 2.3 + x) + .014 * Math.max(0, x + y - 1) ** 2); u.setXY(i, u.getX(i) * .5, u.getY(i) * .5); } gp.rotateX(-HPI_L); gp.computeVertexNormals(); }
+  const gf = new THREE.PlaneGeometry(1, 1, 2, 5); { const p = gf.attributes.position; for (let i = 0; i < p.count; i++) { const v = p.getY(i) + .5, x = p.getX(i) * 2, l = .23 * Math.sin(Math.PI * Math.min(1, v * .92 + .04)) ** .8; p.setXYZ(i, x * l, v - .5, Math.abs(x) * .10 + .16 * (v - .5) ** 2); } gf.scale(.085, .085, .085); gf.rotateX(-HPI_L); gf.computeVertexNormals(); }
+  const mp = std({ map: atlas, roughness: .95, side: THREE.DoubleSide, envMapIntensity: .7 }); mp.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 iUv;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += iUv;'); }; mp.customProgramCacheKey = () => 'papier';
+  const mf = std({ color: 0xffffff, roughness: .9, side: THREE.DoubleSide, envMapIntensity: .6 });
+  const M = (g, m, n) => { const I = new THREE.InstancedMesh(g, m, n); I.instanceMatrix.setUsage(THREE.DynamicDrawUsage); I.frustumCulled = false; I.receiveShadow = true; I.castShadow = false; scene.add(I); return I; };
+  FEUILLES.P = M(gp, mp, FEUILLES.NP); FEUILLES.F = M(gf, mf, FEUILLES.NF); const iu = new Float32Array(FEUILLES.NP * 2); for (let i = 0; i < FEUILLES.NP; i++) { iu[i * 2] = i % 2 * .5; iu[i * 2 + 1] = (i >> 1) % 2 * .5; } gp.setAttribute('iUv', new THREE.InstancedBufferAttribute(iu, 2));
+  const c = new THREE.Color(); for (let i = 0; i < FEUILLES.NF; i++) FEUILLES.F.setColorAt(i, c.setHSL(rand(.045, .10), rand(.45, .7), rand(.10, .26)));
+  for (let i = 0; i < FEUILLES.NP + FEUILLES.NF; i++) { const pap = i < FEUILLES.NP; FEUILLES.L.push({ pap, i: pap ? i : i - FEUILLES.NP, p: new V3(0, -9, 0), v: new V3(), q: new THREE.Quaternion(), w: new V3(), s: pap ? rand(.9, 1.25) : rand(.7, 1.35), ty: rand(0, TAU), ph: rand(0, TAU), seuil: pap ? rand(1.5, 2.7) : rand(1.1, 2.3), sol: false, g: 0, loin: true }); }
+}
+const _vieq = new THREE.Quaternion(), _viee = new THREE.Euler(), _viem = new THREE.Matrix4(), _vies = new V3(), _viev = new V3(), _view = new V3(), F_LOIN = 28;
+/** Repose une feuille loin de l'œil : de préférence hors du champ de vision, à l'air libre. */
+function semerFeuille(f, debut) {
+  const cp = camera.position; for (let k = 0; k < 8; k++) {
+    const a = Math.random() * TAU, d = debut ? rand(3, F_LOIN) : rand(14, F_LOIN - 2), x = cp.x + Math.cos(a) * d, z = cp.z + Math.sin(a) * d; if (Math.abs(x) > ARENA - 2 || Math.abs(z) > ARENA - 2) continue;
+    if (!debut && k < 6 && (Math.cos(a) * camF.x + Math.sin(a) * camF.z) > .35 && d < 26) continue; if (groundAt(x, z, .15, .4) > .30 || ceilingAt(x, z, .1, .5, 12) !== null) continue;
+    f.p.set(x, .02, z); f.v.set(0, 0, 0); f.w.set(0, 0, 0); f.sol = true; f.g = groundAt(x, z, .05, .3); f.loin = false; f.q.setFromEuler(_viee.set(0, f.ty, 0)); return;
+  }
+  f.p.y = -9; f.loin = true;
+}
+function updateFeuilles(dt) {
+  const t = uVent.value, cp = camera.position; dt = Math.min(dt, .05);
+  for (const f of FEUILLES.L) {
+    const p = f.p, v = f.v, dx = p.x - cp.x, dz = p.z - cp.z;
+    if (f.loin || dx * dx + dz * dz > F_LOIN * F_LOIN) { semerFeuille(f, f.neuf === undefined); f.neuf = 1; }
+    if (!f.loin) {
+      const W = rafale(t, p.x, p.z), tourb = Math.sin(t * 2.1 + f.ph + p.x * .6) * .5 + Math.sin(t * 5.3 + f.ph * 2) * .3;
+      if (f.sol) {
+        const go = W + tourb * .5 > f.seuil; if (go && !f.go) { v.y = f.pap ? rand(1, 2.6) : rand(.8, 3); f.sol = Math.random() < .35; f.w.set(rand(-4, 4), rand(-3, 3), rand(-4, 4)); } f.go = go;
+        const k = go ? (W - f.seuil + .5) * 1.5 : 0; v.x = damp(v.x, VENT.x * k + tourb * .4 * (go ? 1 : 0), go ? 3 : 7, dt); v.z = damp(v.z, VENT.z * k - tourb * .5 * (go ? 1 : 0), go ? 3 : 7, dt); if (f.sol) v.y = 0;
+        f.ty += (v.x * .9 - v.z * .7) * dt; f.q.slerp(_vieq.setFromEuler(_viee.set(go ? .10 * Math.sin(t * 9 + f.ph) : 0, f.ty, go ? .12 * Math.sin(t * 11 + f.ph) : 0)), 1 - Math.exp(-9 * dt));
+      } else {
+        const vw = W * 1.9; v.x += (VENT.x * vw + tourb * 1.3 - v.x) * 1.7 * dt; v.z += (VENT.z * vw - tourb * 1.1 - v.z) * 1.7 * dt; v.y += (-(f.pap ? .85 : 1.05) + tourb * 1.8 + Math.max(0, W - 1.4) * 1.25 - v.y) * 2.2 * dt;
+        f.w.x += (tourb * 7 - f.w.x) * dt; f.w.z += (Math.cos(t * 3.7 + f.ph) * 5 - f.w.z) * dt; const a = f.w.length(); if (a > 1e-3) f.q.premultiply(_vieq.setFromAxisAngle(_viev.copy(f.w).multiplyScalar(1 / a), a * dt));
+      }
+      if (v.x * v.x + v.z * v.z > 1e-5 || !f.sol) {
+        const x0 = p.x, z0 = p.z; p.addScaledVector(v, dt); const r = .07; let bloque = false;
+        for (const b of boxesIn(p.x - r, p.z - r, p.x + r, p.z + r)) if (b.max.y > p.y + .09 && b.min.y < p.y + .15 && p.x > b.min.x - r && p.x < b.max.x + r && p.z > b.min.z - r && p.z < b.max.z + r) { bloque = true; break; }
+        if (bloque) { p.x = x0; p.z = z0; v.x *= -.15; v.z *= -.15; }
+        f.g = groundAt(p.x, p.z, .05, p.y - .25); if (!f.sol && p.y < f.g + .025) { f.sol = true; v.y = 0; f.ty = Math.atan2(2 * (f.q.w * f.q.y + f.q.x * f.q.z), 1 - 2 * (f.q.y * f.q.y + f.q.x * f.q.x)); } if (f.sol) { if (p.y > f.g + .3) f.sol = false; else p.y = f.g + .018; }
+      }
+    }
+    const M = f.pap ? FEUILLES.P : FEUILLES.F; M.setMatrixAt(f.i, _viem.compose(p, f.q, _vies.setScalar(f.s)));
+  }
+  FEUILLES.P.instanceMatrix.needsUpdate = FEUILLES.F.instanceMatrix.needsUpdate = true;
+}
+/** Souffle d'une explosion : les papiers volent, les corbeaux s'enfuient. */
+function souffleVie(p, k) {
+  for (const f of FEUILLES.L) { const d = f.p.distanceTo(p), R = 13 * k; if (d > R || f.loin) continue; const a = (1 - d / R); _viev.subVectors(f.p, p).setY(0).normalize(); f.sol = false; f.v.addScaledVector(_viev, a * rand(5, 11)); f.v.y += a * rand(3, 6); f.p.y += .05; f.w.set(rand(-9, 9), rand(-9, 9), rand(-9, 9)); }
+  effraie(p, 90);
+}
+
+/* ---------- corbeaux : posés, ils picorent ; dérangés, ils s'envolent et vont se poser plus loin. D'autres tournent très haut. ---------- */
+const CORB = { L: [], N: 10, H: 7, perchoirs: [] };
+function geoCorbeau() {
+  const P = [], N = [], K = [], R = [], I = [], a = new V3(), b = new V3();   // K : 0 corps, 1 tête, 2 patte, 3 aile droite, 4 aile gauche, 5 queue ; R : aile repliée (position)
+  const anneaux = (Z, k, n) => { const o = P.length / 3; for (const [z, rx, ry, cy] of Z) for (let j = 0; j < n; j++) { const t = j / n * TAU; P.push(Math.cos(t) * rx, cy + Math.sin(t) * ry, z); K.push(k(z)); R.push(0, 0, 0); } for (let i = 0; i < Z.length - 1; i++) for (let j = 0; j < n; j++) { const q = o + i * n + j, r = o + i * n + (j + 1) % n; I.push(q, r, q + n, r, r + n, q + n); } };
+  anneaux([[-.165, .004, .004, .006], [-.155, .026, .017, .004], [-.12, .042, .034, .001], [-.07, .057, .052, -.002], [-.01, .068, .066, -.003], [.045, .070, .068, .002], [.09, .060, .061, .013], [.122, .047, .050, .028], [.148, .039, .042, .041], [.172, .037, .038, .049], [.194, .032, .032, .052], [.209, .021, .021, .050], [.216, .0135, .015, .048], [.236, .0105, .0125, .047], [.262, .006, .0085, .043], [.284, .0008, .001, .035]], z => z > .115 ? 1 : 0, 12);
+  for (const s of [-1, 1]) {   // pattes : cuisse, tarse, quatre doigts
+    const tube = (L, r) => { const o = P.length / 3; L.forEach(([x, y, z], i) => { for (let j = 0; j < 4; j++) { const t = j / 4 * TAU, q = r[i]; P.push(x + Math.cos(t) * q, y + (i > 2 ? Math.sin(t) * q : 0), z + (i > 2 ? 0 : Math.sin(t) * q)); K.push(2); R.push(0, 0, 0); } }); for (let i = 0; i < L.length - 1; i++) for (let j = 0; j < 4; j++) { const q = o + i * 4 + j, e = o + i * 4 + (j + 1) % 4; I.push(q, q + 4, e, e, q + 4, e + 4); } };
+    tube([[s * .030, -.040, -.005], [s * .031, -.090, .010], [s * .031, -.158, -.008]], [.019, .009, .0045]); for (const [dx, dz] of [[0, .052], [.024, .042], [-.024, .042], [0, -.036]]) tube([[s * .031, -.158, -.008], [s * .031 + dx * .5, -.160, -.008 + dz * .5], [s * .031 + dx, -.163, -.008 + dz]], [.005, .004, .0015]);
+  }
+  { const o = P.length / 3, n = 8; for (let i = 0; i <= 4; i++) for (let j = 0; j <= n; j++) { const v = i / 4, u = j / n * 2 - 1, L = .155 * (1 - .22 * u * u); P.push(u * (.020 + .050 * v), .006 + .004 * (1 - u * u) - .004 * v, -.125 - L * v); K.push(5); R.push(0, 0, 0); } for (let i = 0; i < 4; i++) for (let j = 0; j < n; j++) { const q = o + i * (n + 1) + j; I.push(q, q + 1, q + n + 1, q + 1, q + n + 2, q + n + 1); } }
+  for (const s of [1, -1]) {   // aile : 22 rangs dans l'envergure, rémiges écartées au bout
+    const o = P.length / 3, m = 22, n = 5; for (let i = 0; i <= m; i++) {
+      const u = i / m, x = .045 + u * .42, doigt = u > .62 ? (u - .62) / .38 : 0, avant = .072 - .050 * Math.max(0, (u - .42) / .58) ** 1.5 + .028 * Math.sin(Math.min(1, u / .45) * Math.PI) * .7, dents = doigt > 0 ? (.5 + .5 * Math.cos(doigt * 5 * TAU)) * .075 * doigt ** .6 : .006 * Math.cos(u * 34 * 3.14), corde = (.170 + .012 * Math.sin(u * 6)) * (1 - .72 * doigt ** 1.7) - dents;
+      for (let j = 0; j <= n; j++) { const v = j / n; P.push(s * x, .024 + .013 * Math.sin(v * Math.PI) - .006 * v, avant - corde * v); K.push(s > 0 ? 3 : 4); const w = 1 - u; R.push(s * (.058 + .022 * Math.sin(v * 2.6) * (1 - u * .5) - .020 * u), .050 - .062 * v * (1 - u * .55) - .022 * u, .078 - u * .285 - v * .030 * w); }
+    }
+    for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) { const q = o + i * (n + 1) + j; s > 0 ? I.push(q, q + n + 1, q + 1, q + 1, q + n + 1, q + n + 2) : I.push(q, q + 1, q + n + 1, q + 1, q + n + 2, q + n + 1); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aK', new THREE.Float32BufferAttribute(K, 1)); g.setAttribute('aR', new THREE.Float32BufferAttribute(R, 3)); g.setIndex(I); g.computeVertexNormals(); return g;
+}
+const vieCorbeau = s => {   // iA : phase, amplitude, ailes repliées, lacet de tête ; iB : cabré, baisse de tête, plané (dièdre), pattes sorties
+  s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+    attribute float aK; attribute vec3 aR; attribute vec4 iA, iB; varying float vK;
+    vec3 rx(vec3 p, float a){ float c = cos(a), s = sin(a); return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z); }
+    vec3 ry(vec3 p, float a){ float c = cos(a), s = sin(a); return vec3(c * p.x + s * p.z, p.y, c * p.z - s * p.x); }
+    vec3 rz(vec3 p, float a){ float c = cos(a), s = sin(a); return vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z); }
+    vec3 oiseau(vec3 p, bool dir){ vK = aK;
+      if (aK > 1.5 && aK < 2.5) { if (!dir) { p.y = mix(-.045, p.y, iB.w); p.z = mix(p.z * .4 - .09, p.z, iB.w); } return p; }
+      if (aK > 2.5 && aK < 4.5) { float s = aK < 3.5 ? 1.0 : -1.0, x = abs(position.x), a1 = iB.z + iA.y * sin(iA.x), a2 = -iB.z * .6 + iA.y * .75 * sin(iA.x - 1.0); vec3 e = vec3(s * .045, .024, 0.0), q = dir ? p : p - e; float u = smoothstep(.17, .27, x);
+        vec3 o = vec3(s * .17, 0.0, 0.0); vec3 r = dir ? rz(q, s * a2 * u) : rz(q - o, s * a2 * u) + o; r = rz(r, s * a1); if (!dir) r += e; p = dir ? mix(r, normalize(vec3(aR.xy + vec3(0.0, .012, 0.0).xy, -.012)), iA.z) : mix(r, aR, iA.z); }
+      if (aK > .5 && aK < 1.5) { vec3 c = vec3(0.0, .025, .115); if (!dir) p -= c; p = ry(rx(p, iB.y), iA.w); if (!dir) p += c; }
+      if (aK > 4.5 && !dir) p.x *= mix(1.45, .62, iA.z);
+      return rx(p, -iB.x); }`).replace('#include <beginnormal_vertex>', 'vec3 objectNormal = oiseau(vec3(normal), true);').replace('#include <begin_vertex>', 'vec3 transformed = oiseau(position, false);');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vK;');
+};
+function initCorbeaux() {
+  const g = geoCorbeau(), n = CORB.N + CORB.H, m = std({ color: 0x0b0b0e, roughness: .56, metalness: .1, side: THREE.DoubleSide, envMapIntensity: 1.2 }), d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+  m.onBeforeCompile = d.onBeforeCompile = vieCorbeau; m.customProgramCacheKey = () => 'corbeau'; d.customProgramCacheKey = () => 'corbeauO'; for (const k of ['iA', 'iB']) { CORB[k] = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, CORB[k]); }
+  const M = CORB.M = new THREE.InstancedMesh(g, m, n); M.customDepthMaterial = d; M.castShadow = M.receiveShadow = true; M.frustumCulled = false; M.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(M);
+  for (let i = 0; i < n; i++) CORB.L.push({ i, haut: i >= CORB.N, p: new V3(0, -20, 0), etat: 'attente', t: rand(0, 2), yaw: rand(0, TAU), roul: 0, tang: 0, ph: rand(0, TAU), amp: 0, plie: 1, cab: .55, tete: 0, bec: 0, diedre: 0, patte: 1, s: rand(1.02, 1.22), C: [new V3(), new V3(), new V3(), new V3()], peur: rand(.8, 1.3), a0: rand(0, TAU), ry: rand(18, 34), hy: rand(26, 44), vit: rand(.20, .32) });
+  for (const b of boxes) { const w = b.max.x - b.min.x, l = b.max.z - b.min.z, h = b.max.y; if (h > .9 && h < 11 && Math.min(w, l) > .1 && Math.max(w, l) < 14 && Math.abs(b.min.x) < ARENA - 4 && Math.abs(b.min.z) < ARENA - 4) CORB.perchoirs.push(b); }
+}
+const _cord = new V3(0, -1, 0), _cora = new V3(), _corb = new V3();
+/** Trouve un perchoir réel (surface visible, à l'air libre) entre d0 et d1 mètres du joueur. */
+function chercherPerchoir(out, d0, d1, sol) {
+  const cp = camera.position; for (let k = 0; k < 14; k++) {
+    let x, z, h; if (sol) { const a = Math.random() * TAU, d = rand(d0, d1); x = cp.x + Math.cos(a) * d; z = cp.z + Math.sin(a) * d; h = .2; if (Math.abs(x) > ARENA - 4 || Math.abs(z) > ARENA - 4 || groundAt(x, z, .3, .8) > .4) continue; }
+    else { const b = CORB.perchoirs[Math.random() * CORB.perchoirs.length | 0]; if (!b || !b.active) continue; const c = Math.random() < .5, u = rand(.1, .9); x = c ? lerp(b.min.x, b.max.x, u) : Math.random() < .5 ? b.min.x + .08 : b.max.x - .08; z = c ? (Math.random() < .5 ? b.min.z + .08 : b.max.z - .08) : lerp(b.min.z, b.max.z, u); h = b.max.y; const d = Math.hypot(x - cp.x, z - cp.z); if (d < d0 || d > d1) { if (k < 13) { k -= .8; } continue; } }
+    _cora.set(x, h + 1, z); if (segBlocked(_cora, _corb.set(x, h + 22, z)) || !castBullet(_cora, _cord, 2.2, true) || HIT.crate || HIT.ud || HIT.n.y < .8) continue; const y = h + 1 - HIT.d; if (sol && y > .5) continue; if (CORB.L.some(c => !c.haut && (c.etat === 'pose' ? c.p : c.C[3]).distanceToSquared(_cora) < 1.2)) continue; out.set(x, y, z); return true;
+  }
+  return false;
+}
+const bez = (o, C, t) => { const u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t; return o.set(C[0].x * a + C[1].x * b + C[2].x * c + C[3].x * d, C[0].y * a + C[1].y * b + C[2].y * c + C[3].y * d, C[0].z * a + C[1].z * b + C[2].z * c + C[3].z * d); };
+/** Trajet jusqu'à un nouveau perchoir : on monte en s'éloignant du danger, on redescend face au vent. */
+function envol(c, danger, duCiel) {
+  if (!chercherPerchoir(_corb2, duCiel ? 14 : 30, duCiel ? 60 : 85, Math.random() < .35)) { c.t = rand(.5, 1.5); return false; } const C = c.C;
+  if (duCiel) { const a = Math.random() * TAU; c.p.set(_corb2.x + Math.cos(a) * 90, _corb2.y + rand(28, 45), _corb2.z + Math.sin(a) * 90); } C[0].copy(c.p); C[3].copy(_corb2); let ok = false;
+  for (let k = 0; k < 5 && !ok; k++) {
+    const h = Math.max(C[0].y, C[3].y) + 6 + k * 4; if (danger) _corc.subVectors(C[0], danger).setY(0).normalize(); else _corc.subVectors(C[3], C[0]).setY(0).normalize(); C[1].copy(C[0]).addScaledVector(_corc, 9).add(_cord2.set(rand(-4, 4), 0, rand(-4, 4))).setY(duCiel ? C[0].y : h);
+    C[2].copy(C[3]).addScaledVector(VENT, 12).add(_cord2.set(rand(-7, 7), 0, rand(-7, 7))).setY(h); ok = true; let a = _cora.copy(C[0]).setY(C[0].y + .4); for (let i = 1; i <= 10 && ok; i++) { bez(_corc2, C, i / 10 * .97); if (segBlocked(a, _corc2)) ok = false; a.copy(_corc2); }
+  }
+  let L = 0; _cora.copy(C[0]); for (let i = 1; i <= 12; i++) { bez(_corc2, C, i / 12); L += _cora.distanceTo(_corc2); _cora.copy(_corc2); } c.dur = L / rand(8.5, 10.5) + .9; c.k = 0; c.etat = 'vol'; c.t = 0; c.plane = 0; if (!duCiel) SFX.ailes(c.p); return true;
+}
+const _corb2 = new V3(), _corc = new V3(), _corc2 = new V3(), _cord2 = new V3();
+function effraie(pos, r) { for (const c of CORB.L) if (c.etat === 'pose' && !c.fuit) { const d = c.p.distanceTo(pos); if (d < r * .9) c.fuit = { t: d / 340 + rand(.05, .55), p: pos.clone() }; } }
+function updateCorbeaux(dt) {
+  dt = Math.min(dt, .05); const cp = camera.position, A = CORB.iA.array, B = CORB.iB.array, t = uVent.value;
+  for (const c of CORB.L) {
+    let amp = 0, plie = 0, cab = 0, bec = 0, diedre = .12, patte = 0, tete = 0, freq = 0;
+    if (c.haut) {   // ronde haute, portée par l'air chaud : longs planés, quelques battements
+      c.a0 += c.vit * dt; const R = c.ry, x = cp.x * .55 + Math.cos(c.a0) * R + 14, z = cp.z * .55 + Math.sin(c.a0) * R * .8 - 22; c.p.set(x, c.hy + Math.sin(t * .23 + c.ph) * 3, z); c.yaw = Math.atan2(-Math.sin(c.a0), Math.cos(c.a0) * .8); c.roul = .30 + .08 * Math.sin(t * .7 + c.ph); c.tang = 0; const b = Math.sin(t * .55 + c.ph * 3) > .55; amp = b ? .42 : .03; freq = b ? 15 : 3; diedre = b ? .1 : .2; tete = .3 * Math.sin(t * .6 + c.ph);
+    } else if (c.etat === 'attente') { c.p.y = -20; plie = 1; c.t -= dt; if (c.t < 0) { if (T < 8 && chercherPerchoir(_corb2, 12, 60, Math.random() < .35)) { c.p.copy(_corb2); c.C[3].copy(c.p); c.etat = 'pose'; c.t = rand(1, 3); c.sol = c.p.y < .5; } else envol(c, null, true); } }
+    else if (c.etat === 'pose') {
+      plie = 1; patte = 1; cab = .62; c.t -= dt; c.mv = (c.mv || 0) - dt; if (c.mv < 0) { c.mv = rand(.5, 2.2); c.vt = rand(-1.1, 1.1); c.pic = Math.random() < (c.p.y < .5 ? .55 : .16) ? 1 : 0; if (Math.random() < .25) c.vy = rand(-1, 1); }   // coups de tête secs, coups de bec, petits sauts tournés
+      tete = c.vt || 0; if (c.pic) { const u = Math.sin(t * 9 + c.ph); cab = -.42; bec = .55 + .35 * Math.max(0, u); tete = 0; } if (c.vy) { const d = Math.sign(c.vy) * Math.min(Math.abs(c.vy), 5 * dt); c.yaw += d; c.vy -= d; c.saut = Math.abs(c.vy) > .02 ? Math.min(1, (c.saut || 0) + dt * 14) : 0; if (Math.abs(c.vy) < .01) c.vy = 0; } else c.saut = 0;
+      c.roul = c.tang = 0; const d = Math.hypot(c.p.x - cp.x, c.p.z - cp.z); if (!c.fuit) { if (state === 'playing' && d < (c.p.y > 3 ? 7 : 11) * c.peur * (P.crouch ? .55 : 1)) c.fuit = { t: rand(0, .25), p: cp.clone() }; else for (const e of enemies) if (e.alive && Math.abs(e.pos.x - c.p.x) < 4 && Math.abs(e.pos.z - c.p.z) < 4) { c.fuit = { t: rand(0, .3), p: e.pos.clone() }; break; } }
+      if (c.fuit) { c.fuit.t -= dt; if (c.fuit.t < 0) { if (envol(c, c.fuit.p)) c.fuit = null; else c.fuit.t = .3; } } else if (d > 105) { c.etat = 'attente'; c.t = rand(0, 3); } else if (c.t < -45 && Math.random() < dt * .03) envol(c, null);
+    } else {   // en vol sur sa courbe
+      c.t += dt; const u0 = Math.min(1, c.t / c.dur), q = lerp(u0, u0 * u0 * (3 - 2 * u0), .6);
+      bez(_cora, c.C, q); bez(_corc, c.C, Math.min(1, q + .012)); if (q > .985) _corc.copy(c.C[3]).sub(_corc2.copy(c.C[2])).setY(0).normalize().add(_cora); _corc.sub(_cora); const y1 = Math.atan2(_corc.x, _corc.z), dy = angDiff(c.yaw, y1); c.yaw += dy * (1 - Math.exp(-7 * dt)); c.roul = damp(c.roul, clamp(-dy * 2.2, -.8, .8), 5, dt); c.tang = damp(c.tang, clamp(Math.atan2(_corc.y, Math.hypot(_corc.x, _corc.z)) * .7, -.5, .7), 6, dt); c.p.copy(_cora);
+      const fin = smooth(.86, .97, u0), dep = 1 - smooth(.02, .2, u0); c.plane = (c.plane || 0) - dt; if (c.plane < -rand(1.2, 3)) c.plane = rand(.5, 1.5); const pl = c.plane > 0 && !dep && !fin && _corc.y < .02; amp = pl ? .05 : lerp(.55, .95, Math.max(dep, fin)); freq = pl ? 4 : lerp(19, 30, Math.max(dep, fin)); diedre = pl ? .16 : .10; cab = fin * .75 + dep * .25; patte = Math.max(fin, 1 - smooth(.0, .06, u0));
+      if (u0 >= 1) { c.etat = 'pose'; c.t = rand(4, 20); c.p.copy(c.C[3]); c.roul = c.tang = 0; c.mv = .4; }
+    }
+    c.ph += freq * dt * (c.haut ? .55 : 1); const v = (k, x, l) => c[k] += (x - c[k]) * (1 - Math.exp(-l * dt)); v('amp', amp, 9); v('plie', plie, plie ? 9 : 22); v('cab', cab, c.etat === 'pose' ? 13 : 7); v('tete', tete, 22); v('bec', bec, 20); v('diedre', diedre, 5); v('patte', patte, 9);
+    const o = c.i * 4; A[o] = c.ph; A[o + 1] = c.amp; A[o + 2] = c.plie; A[o + 3] = c.tete; B[o] = c.cab; B[o + 1] = c.bec; B[o + 2] = c.diedre; B[o + 3] = c.patte;
+    _vieq.setFromEuler(_viee.set(-c.tang, c.yaw, c.roul, 'YXZ')); const y = c.p.y + (c.etat === 'pose' && !c.haut ? .163 * c.s + (c.saut ? .05 * Math.sin(Math.min(1, c.saut) * Math.PI) : 0) : .163 * c.s * c.patte); CORB.M.setMatrixAt(c.i, _viem.compose(_cora.set(c.p.x, y, c.p.z), _vieq, _vies.setScalar(c.s)));
+  }
+  CORB.M.instanceMatrix.needsUpdate = CORB.iA.needsUpdate = CORB.iB.needsUpdate = true;
+}
+function initVie() { for (const k of ['arbre1', 'arbre2', 'arbre3']) for (const M of DECO[k].meshes || []) M.customDepthMaterial = OMBRE_ARBRE; initFeuilles(); initCorbeaux(); }
+function updateVie(dt) { updateFeuilles(dt); updateCorbeaux(dt); }
 
 /* =========================================================
    VAGUES
@@ -6214,7 +6615,7 @@ function frame(now) {
   }
   if (state !== 'paused') {
     for (let i = enemies.length - 1; i >= 0; i--) if (enemies[i].remove) { enemies[i].dispose(); enemies.splice(i, 1); }
-    updateSang(dt); updateSangEcran(dt); updateHerbe(dt); updateAmbience(dt); updateFires(dt); updateChunks(dt); updateChips(dt); uFx.uTime.value += dt;
+    updateSang(dt); updateSangEcran(dt); updateHerbe(dt); updateAmbience(dt); updateVie(dt); updateFires(dt); updateChunks(dt); updateChips(dt); uFx.uTime.value += dt;
     fx.update(dt); smoke.update(dt); updateTracers(dt); updateShells(dt);
     muzzleLight.intensity = damp(muzzleLight.intensity, 0, 40, dt);
     if (beacon) beacon.material.emissiveIntensity = (Math.sin(T * 3) > .6) ? 8 : .3;
@@ -6238,7 +6639,7 @@ function frame(now) {
 /* ---------- initialisation ---------- */
 performance.mark('niveau');
 buildLevel(); reserverButin(); initJet(); initHelico(); initMoteurs();
-arrondir(); initProps(); gridBuild(); caleCaisses(); navInit(); semerHerbe(); initPanaches(); NAVSP = navSpawnPoints(); chercherPlaces(); initFireLights();
+arrondir(); initProps(); gridBuild(); caleCaisses(); navInit(); semerHerbe(); initVie(); initPanaches(); NAVSP = navSpawnPoints(); chercherPlaces(); initFireLights();
 initGestes(); initWeapons(); resetWeapons(); resetBarrels(); setParticleScale();
 // Compilation en parallèle, dans la cible de rendu réelle : sans cible, three compile d'autres variantes (sortie écran) qui ne servent jamais.
 async function precompile(...L) {
@@ -6278,7 +6679,7 @@ function vue(p, c, fov = 60, y0 = 0) {
 }
 /** Fige le rechargement à la fraction k (outil de contrôle des animations) ; k < 0 : reprend. */
 function figer(k, vide) { figer.k = k; if (k < 0) { W.reloading = false; return; } W.reloading = true; W.reloadEmpty = !!vide; W.reloadDur = curW().def.reload; W.reloadPose = k < 1 ? 1 : 0; W.events = []; }
-window.S7 = { HEL, appelHelico, updateHelico, updateDepart, figer, ACT, BUTIN, butins, PLACES, caches, SANG, FEU, INTRO, JET, MOTEURS, GENS, J_TE, damagePlayer, fouiller, utiliserBandage, flaqueFeu, burns, vmScene, jeton, vue, THREE, startQuest, MEXT: { CHEF, CANTINES, FOUILLE, CIBLES_DCA, SPHERES, EGLISE, CORDE }, HERBE_MAJ: updateHerbe, Q, QDEF, crates, RELAY, NAV, FIRES, P, W, mouse, keys, enemies, Enemy, V3, barrels, boxes, castBullet, HIT, camera, scene, renderer, pieces, chips, BR, explode, hitCrate, decalMesh, staticMeshes, DECO, POSES, HERBE, pose, toucheVitre, souffleVitres, jetSang, damageBarrel, balleRobot, vueLibre, resetCrates, groundKind, tracers, bloomPass, gradePass, composer, wave, stats, startGame, spawnEnemy, SFX, get state() { return state; } };
+window.S7 = { uVent, FEUILLES, CORB, updateVie, envol, effraie, HEL, appelHelico, updateHelico, updateDepart, figer, ACT, BUTIN, butins, PLACES, caches, SANG, FEU, INTRO, JET, MOTEURS, GENS, J_TE, damagePlayer, fouiller, utiliserBandage, flaqueFeu, burns, vmScene, jeton, vue, THREE, startQuest, MEXT: { CHEF, CANTINES, FOUILLE, CIBLES_DCA, SPHERES, EGLISE, CORDE }, HERBE_MAJ: updateHerbe, Q, QDEF, crates, RELAY, NAV, FIRES, P, W, mouse, keys, enemies, Enemy, V3, barrels, boxes, castBullet, HIT, camera, scene, renderer, pieces, chips, BR, explode, hitCrate, decalMesh, staticMeshes, DECO, POSES, HERBE, pose, toucheVitre, souffleVitres, jetSang, damageBarrel, balleRobot, vueLibre, resetCrates, groundKind, tracers, bloomPass, gradePass, composer, wave, stats, startGame, spawnEnemy, SFX, get state() { return state; } };
 requestAnimationFrame(frame);
 // vue de contrôle (uniquement avec #view=x,y,z,lacet,tangage[,arme 0-4[,visée 0/1[,avancement du rechargement 0-1]]] dans l'URL)
 if (location.hash.startsWith('#view=')) setTimeout(() => {
